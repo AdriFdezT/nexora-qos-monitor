@@ -1,0 +1,10 @@
+{
+  "sonda": "raspi01",
+  "ubicacion": "Ubicación",
+  "direccionReferencia": "",
+  "tipoConexion": "Fibra óptica",
+  "planDescargaMbps": 100.0,
+  "planSubidaMbps": 20.0,
+  "frecuenciaMedicionMin": 20,
+  "observaciones": ""
+}
