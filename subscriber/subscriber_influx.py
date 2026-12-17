@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 import paho.mqtt.client as mqtt
 import requests
 
-MQTT_BROKER = "broker.hivemq.com"
-MQTT_PORT = 1883
-MQTT_TOPIC = "afdezzzt/sonda_att/raspi01/mediciones"
+MQTT_BROKER = os.getenv("MQTT_BROKER", "localhost")
+MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
+MQTT_TOPIC = os.getenv("MQTT_TOPIC", "nexora/demo/raspi01/mediciones")
 
-INFLUX_URL = "http://localhost:8181"
+INFLUX_URL = os.getenv("INFLUX_HOST", "http://localhost:8181")
 INFLUX_DATABASE = "sonda_att"
 INFLUX_TOKEN = os.getenv("INFLUXDB3_AUTH_TOKEN")
 

@@ -1,56 +1,24 @@
-# Python
-venv/
-.venv/
-__pycache__/
-*.pyc
-*.pyo
-
-# Node
-node_modules/
-dist/
-
-# Environment / secrets
+# Secretos y datos privados
 .env
 .env.*
+!.env.example
 *.pem
 *.key
-
-# Databases / backups
-*.tar.gz
-*.zip
-*.db
-*.sqlite
-influxdb_data/
-
-# Logs
-*.log
-
-# OS / editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-# Backups de código
-*.bak
 *.bak*
-*.backup
 *.backup*
-app.py.backup_*
-
-# Archivos generados para pruebas de velocidad
-sonda_att_web/backend/archivos_prueba/*.bin
-sonda_att_web/backend/archivos_prueba/subidas_sonda/
-
-# Permitir plantillas de variables de entorno
-!.env.example
-!**/.env.example
-
-# Datos operativos del backend
-sonda_att_web/backend/config/heartbeats.json
-sonda_att_web/backend/config/perfiles_medicion.json
-sonda_att_web/backend/config/sonda_plan.json
-sonda_att_web/backend/config/sondas.json
-
-# Permitir plantillas
-!sonda_att_web/backend/config/*.json.example
+__pycache__/
+*.pyc
+venv/
+.venv/
+node_modules/
+dist/
+results/
+uploads/
+downloads/
+*.bin
+*.csv
+*.jsonl
+backend/config/
+backend/archivos_prueba/
+sonda/config/settings.json
+salida_investigacion/

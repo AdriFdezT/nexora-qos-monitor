@@ -1,4 +1,6 @@
+import { NombreIndicador, SIGLAS } from "./Indicadores";
 import { useEffect, useState } from "react";
+import FiltroTemporal, { rangoInicial, parametrosRango, limites } from "./FiltroTemporal";
 import {
   FileText,
   CalendarDays,
@@ -80,7 +82,7 @@ function TarjetaResumen({ titulo, valor, subtitulo, icono }) {
     <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-500">{titulo}</p>
+          <NombreIndicador nombre={titulo} className="text-sm text-slate-600"/>
           <h3 className="text-2xl font-bold text-slate-800 mt-2">{valor}</h3>
           {subtitulo && <p className="text-xs text-slate-500 mt-2">{subtitulo}</p>}
         </div>
@@ -95,7 +97,7 @@ function TarjetaResumen({ titulo, valor, subtitulo, icono }) {
 function FilaRango({ parametro, unidad, minimo, maximo }) {
   return (
     <tr className="border-b border-slate-100">
-      <td className="py-3 px-3 font-semibold text-slate-700">{parametro}</td>
+      <td className="py-3 px-3"><NombreIndicador nombre={parametro} className="font-semibold text-slate-700"/></td>
       <td className="py-3 px-3">
         <span className="inline-flex items-center gap-2 text-slate-700">
           <TrendingDown size={16} className="text-blue-700" />
@@ -115,7 +117,7 @@ function FilaRango({ parametro, unidad, minimo, maximo }) {
 export default function ReportesDiarios({ API_URL, token, sondasDisponibles, perfiles = [] }) {
   const [sondaId, setSondaId] = useState("");
   const [perfilId, setPerfilId] = useState("");
-  const [fecha, setFecha] = useState(hoyISO());
+  const [rango, setRango] = useState(() => rangoInicial());
   const [reporte, setReporte] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -151,14 +153,18 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
   const perfilesSonda = (perfiles || []).filter((perfil) => perfil.sonda === sondaId);
   const perfilSeleccionado = perfilesSonda.find((perfil) => perfil.id === perfilId) || null;
 
+  useEffect(() => {
+    if (perfilId) setRango(rangoInicial(perfiles.find(p => p.id === perfilId)));
+  }, [perfilId]);
+
   const generarReporte = async () => {
     if (!sondaId) {
       setError("Selecciona una sonda.");
       return;
     }
 
-    if (!fecha) {
-      setError("Selecciona una fecha.");
+    if (!limites(rango).valido) {
+      setError("Selecciona un intervalo válido de hasta siete días.");
       return;
     }
 
@@ -167,8 +173,10 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
     setReporte(null);
 
     try {
+      const query = new URLSearchParams(parametrosRango(rango));
+      if (perfilId) query.set("perfil_id", perfilId);
       const res = await fetch(
-        `${API_URL}/reportes/diario/${sondaId}?fecha=${fecha}${perfilId ? `&perfil_id=${encodeURIComponent(perfilId)}` : ""}`,
+        `${API_URL}/reportes/diario/${encodeURIComponent(sondaId)}?${query}`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -179,7 +187,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.detail || "No se pudo generar el reporte diario.");
+        throw new Error(data.detail || "No se pudo generar el reporte.");
       }
 
       setReporte(data);
@@ -210,10 +218,10 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
     const doc = new jsPDF();
 
     doc.setFontSize(16);
-    doc.text("Informe diario de calidad de servicio", 14, 18);
+    doc.text("Informe de calidad de servicio", 14, 18);
 
     doc.setFontSize(10);
-    doc.text(`Fecha: ${reporte.fecha}`, 14, 28);
+    doc.text(`Periodo: ${reporte.periodo || reporte.fecha}`, 14, 28);
     doc.text(`Perfil: ${reporte.perfil?.nombre || "Sin perfil"}`, 14, 34);
     doc.text(`Responsable: ${reporte.perfil?.responsable || "-"}`, 14, 40);
     doc.text(`Sonda: ${reporte.sonda.id}`, 14, 46);
@@ -222,8 +230,8 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
     doc.text(`Tipo de conexión: ${reporte.sonda.tipoConexion}`, 14, 64);
     doc.text(`Plan contratado: ${reporte.sonda.planDescargaMbps}/${reporte.sonda.planSubidaMbps} Mbps`, 14, 70);
     doc.text(`Mediciones realizadas: ${resumen.totalMediciones}`, 14, 76);
-    doc.text(`Evaluación normativa: ${resumen.estadoGeneral}`, 14, 82);
-    doc.text(`Norma aplicada: RAR ATT-DJ-RAR-TL LP 700/2025 - AAF 3AAF`, 14, 88);
+    doc.text(`Evaluación de referencia (extremos): ${resumen.estadoGeneral}`, 14, 82);
+    doc.text(`Referencia configurada: RAR ATT-DJ-RAR-TL LP 700/2025 - AAF 3AAF`, 14, 88);
 
     autoTable(doc, {
       startY: 96,
@@ -232,6 +240,8 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
         ["Latencia (ms)", formatearNumero(minimos.latencia_ms), formatearNumero(maximos.latencia_ms)],
         ["Jitter (ms)", formatearNumero(minimos.jitter_ms), formatearNumero(maximos.jitter_ms)],
         ["Pérdida de paquetes (%)", formatearNumero(minimos.perdida_paquetes), formatearNumero(maximos.perdida_paquetes)],
+        [`TES — ${SIGLAS.TES} (ms)`, formatearNumero(minimos.tes_ms), formatearNumero(maximos.tes_ms)],
+        [`TEES — ${SIGLAS.TEES} (%)`, formatearNumero(minimos.tees_pct), formatearNumero(maximos.tees_pct)],
         ["Descarga (Mbps)", formatearNumero(minimos.descarga_mbps), formatearNumero(maximos.descarga_mbps)],
         ["Subida (Mbps)", formatearNumero(minimos.subida_mbps), formatearNumero(maximos.subida_mbps)],
       ],
@@ -255,30 +265,18 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       headStyles: { fillColor: [30, 64, 175] },
     });
 
-    let yConclusion = doc.lastAutoTable.finalY + 10;
-
-    if (yConclusion > 245) {
-      doc.addPage();
-      yConclusion = 18;
-    }
-
-    doc.setFontSize(12);
-    doc.text("Conclusión técnica diaria", 14, yConclusion);
-
-    doc.setFontSize(9);
-    const conclusionPartida = doc.splitTextToSize(reporte.conclusion || "", 180);
-    doc.text(conclusionPartida, 14, yConclusion + 8);
-
-    const yMediciones = yConclusion + 8 + conclusionPartida.length * 5 + 10;
-
-    if (yMediciones > 240) {
-      doc.addPage();
-    }
-
     autoTable(doc, {
-      startY: yMediciones > 240 ? 18 : yMediciones,
+      startY: doc.lastAutoTable.finalY + 10,
+      head: [["Análisis temporal"]],
+      body: (reporte.analisisTemporal || [reporte.conclusion || ""]).map(t => [t]),
+      styles: { fontSize: 9, cellPadding: 3, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 64, 175] },
+      margin: { top: 15, bottom: 15 },
+    });
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 10,
       head: [[
-        "Hora",
+        "Fecha y hora",
         "Proveedor",
         "Interfaz",
         "Ookla ↓",
@@ -287,11 +285,11 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
         "iperf3 ↑",
       ]],
       body: (reporte.mediciones || []).map((m) => [
-        m.hora,
+        `${m.fecha || reporte.fecha} ${m.hora}`,
         m.proveedor || "-",
         m.interfaz || "-",
-        `${formatearNumero(m.ookla_descarga_mbps ?? m.descarga_mbps)} Mbps`,
-        `${formatearNumero(m.ookla_subida_mbps ?? m.subida_mbps)} Mbps`,
+        `${formatearNumero(m.ookla_descarga_mbps)} Mbps`,
+        `${formatearNumero(m.ookla_subida_mbps)} Mbps`,
         `${formatearNumero(m.iperf_descarga_mbps)} Mbps`,
         `${formatearNumero(m.iperf_subida_mbps)} Mbps`,
       ]),
@@ -299,7 +297,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       headStyles: { fillColor: [30, 64, 175] },
     });
 
-    doc.save(`reporte_diario_${nombreArchivo()}_${reporte.fecha}.pdf`);
+    doc.save(`reporte_${nombreArchivo()}_${reporte.fecha}_${reporte.inicio?.slice(11,16).replace(":", "") || "dia"}.pdf`);
   };
 
   const exportarExcel = () => {
@@ -310,9 +308,9 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
     const maximos = resumen.maximos || {};
 
     const datosGenerales = [
-      ["Informe diario de calidad de servicio"],
+      ["Informe de calidad de servicio"],
       [],
-      ["Fecha", reporte.fecha],
+      ["Periodo", reporte.periodo || reporte.fecha],
       ["Perfil", reporte.perfil?.nombre || "Sin perfil"],
       ["Responsable", reporte.perfil?.responsable || ""],
       ["Sonda", reporte.sonda.id],
@@ -325,7 +323,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       ["Estado general", resumen.estadoGeneral],
       [],
       ["Conclusión técnica"],
-      [reporte.conclusion || ""],
+      ...(reporte.analisisTemporal || [reporte.conclusion || ""]).map(t => [t]),
     ];
 
     const rangos = [
@@ -333,6 +331,8 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       ["Latencia", valorExcel(minimos.latencia_ms), valorExcel(maximos.latencia_ms), "ms"],
       ["Jitter", valorExcel(minimos.jitter_ms), valorExcel(maximos.jitter_ms), "ms"],
       ["Pérdida de paquetes", valorExcel(minimos.perdida_paquetes), valorExcel(maximos.perdida_paquetes), "%"],
+      [`TES — ${SIGLAS.TES}`, valorExcel(minimos.tes_ms), valorExcel(maximos.tes_ms), "ms"],
+      [`TEES — ${SIGLAS.TEES}`, valorExcel(minimos.tees_pct), valorExcel(maximos.tees_pct), "%"],
       ["Descarga", valorExcel(minimos.descarga_mbps), valorExcel(maximos.descarga_mbps), "Mbps"],
       ["Subida", valorExcel(minimos.subida_mbps), valorExcel(maximos.subida_mbps), "Mbps"],
       [],
@@ -345,7 +345,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
 
     const mediciones = [
       [
-        "Hora",
+        "Fecha y hora",
         "Proveedor detectado",
         "Conexión",
         "Interfaz",
@@ -358,15 +358,15 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
         "iperf3 subida Mbps",
       ],
       ...(reporte.mediciones || []).map((m) => [
-        m.hora,
+        `${m.fecha || reporte.fecha} ${m.hora}`,
         m.proveedor || "",
         m.tipo_conexion || "",
         m.interfaz || "",
         valorExcel(m.latencia_ms),
         valorExcel(m.jitter_ms),
         valorExcel(m.perdida_paquetes),
-        valorExcel(m.ookla_descarga_mbps ?? m.descarga_mbps),
-        valorExcel(m.ookla_subida_mbps ?? m.subida_mbps),
+        valorExcel(m.ookla_descarga_mbps),
+        valorExcel(m.ookla_subida_mbps),
         valorExcel(m.iperf_descarga_mbps),
         valorExcel(m.iperf_subida_mbps),
       ]),
@@ -398,7 +398,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
     XLSX.utils.book_append_sheet(wb, wsRangos, "Minimos_Maximos");
     XLSX.utils.book_append_sheet(wb, wsMediciones, "Mediciones");
 
-    XLSX.writeFile(wb, `reporte_diario_${nombreArchivo()}_${reporte.fecha}.xlsx`);
+    XLSX.writeFile(wb, `reporte_${nombreArchivo()}_${reporte.fecha}_${reporte.inicio?.slice(11,16).replace(":", "") || "dia"}.xlsx`);
   };
 
   const resumen = reporte?.resumen || {};
@@ -419,17 +419,17 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
 
           <div>
             <h2 className="text-xl font-bold text-slate-800">
-              Reportes diarios
+              Reportes por periodo
             </h2>
             <p className="text-sm text-slate-500 mt-1 leading-6 max-w-3xl">
-              Genera un informe diario por perfil de medición. El proveedor y la interfaz se toman automáticamente de cada medición.
+              Genera un informe por hora, día, semana o intervalo personalizado. El proveedor y la interfaz se toman automáticamente de cada medición.
             </p>
           </div>
         </div>
       </div>
 
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="nx-report-filters grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-2">
               Sonda
@@ -472,27 +472,17 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
             </select>
           </div>
 
-          <div>
-            <label className="block text-sm font-bold text-slate-700 mb-2">
-              Fecha
-            </label>
-            <div className="relative">
-              <CalendarDays className="absolute left-3 top-3.5 text-slate-400" size={18} />
-              <input
-                type="date"
-                value={fecha}
-                onChange={(e) => setFecha(e.target.value)}
-                className="w-full border border-slate-300 rounded-xl pl-10 pr-4 py-3 bg-white outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
+          <div className="md:col-span-2">
+            <label className="block text-sm font-bold text-slate-700 mb-2">Periodo del informe</label>
+            <FiltroTemporal rango={rango} onChange={setRango}/>
           </div>
 
-          <div className="flex items-end">
+          <div className="md:col-span-2 xl:col-span-4 flex justify-end">
             <button
               type="button"
               onClick={generarReporte}
-              disabled={cargando || !sondaId}
-              className="w-full bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white px-5 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 shadow-sm"
+              disabled={cargando || !sondaId || !limites(rango).valido}
+              className="w-full md:w-auto bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white px-5 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 shadow-sm"
             >
               <RefreshCw size={18} className={cargando ? "animate-spin" : ""} />
               {cargando ? "Generando..." : "Generar reporte"}
@@ -514,9 +504,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
       )}
 
       {!reporte && !error && (
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 text-sm text-slate-600">
-          Selecciona una sonda, su perfil de medición y una fecha para generar el informe diario.
-        </div>
+        <div className="nx-empty text-center"><FileText className="mx-auto mb-3 text-slate-400" size={30}/><strong>Tu informe aparecerá aquí</strong><p>Selecciona la sonda, el perfil y el intervalo. Pulsa Generar reporte para consultar los resultados y exportarlos.</p></div>
       )}
 
       {reporte && (
@@ -529,15 +517,15 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
 
               <div>
                 <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-                  Informe diario de calidad de servicio
+                  Informe de calidad de servicio
                 </p>
 
                 <h3 className={`text-2xl font-bold mt-1 ${estilo.texto}`}>
-                  Evaluación normativa: {estado}
+                  Evaluación de referencia (extremos): {estado}
                 </h3>
 
                 <p className="text-sm text-slate-600 mt-2">
-                  Fecha: <strong>{reporte.fecha}</strong> · Perfil:{" "}
+                  Periodo: <strong>{reporte.periodo || reporte.fecha}</strong> · Perfil:{" "}
                   <strong>{reporte.perfil?.nombre || "Sin perfil"}</strong> · Sonda:{" "}
                   <strong>{reporte.sonda.id}</strong> · Proveedor detectado:{" "}
                   <strong>{reporte.sonda.proveedor}</strong> · Plan:{" "}
@@ -573,6 +561,7 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
             </div>
           </div>
 
+          <p className="text-xs text-slate-600 mb-4">La clasificación por extremos conserva el criterio previo de Nexora; no equivale a certificación regulatoria. El análisis temporal indica los resultados válidos y los casos fuera de referencia.</p>
           {multiplesProveedores && (
             <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl px-5 py-4 mb-6">
               <div className="flex items-start gap-3">
@@ -591,19 +580,19 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
             <TarjetaResumen
               titulo="Mediciones realizadas"
               valor={resumen.totalMediciones}
-              subtitulo="Cantidad de registros del día"
+              subtitulo="Cantidad de registros del periodo"
               icono={<Table />}
             />
 
             <TarjetaResumen
-              titulo="CVB máximo"
+              titulo="CVB máximo observado"
               valor={`${formatearNumero(resumen.cvbMaxPct ?? resumen.cumplimientoDescargaMaxPct, 1)}%`}
               subtitulo={`VB máx.: ${formatearNumero(maximos.descarga_mbps)} Mbps · Umbral: ≥ 70%`}
               icono={<Download />}
             />
 
             <TarjetaResumen
-              titulo="CVS máximo"
+              titulo="CVS máximo observado"
               valor={`${formatearNumero(resumen.cvsMaxPct ?? resumen.cumplimientoSubidaMaxPct, 1)}%`}
               subtitulo={`VS máx.: ${formatearNumero(maximos.subida_mbps)} Mbps · Umbral: ≥ 40%`}
               icono={<Upload />}
@@ -612,14 +601,14 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
             <TarjetaResumen
               titulo="LAT / JIT máximo"
               valor={`${formatearNumero(maximos.latencia_ms)} / ${formatearNumero(maximos.jitter_ms)} ms`}
-              subtitulo={`PP máx.: ${formatearNumero(maximos.perdida_paquetes)}% · LAT≤150, JIT≤50`}
+              subtitulo={`Pérdida de paquetes máx.: ${formatearNumero(maximos.perdida_paquetes)}% · LAT ≤150 ms, JIT ≤50 ms`}
               icono={<Gauge />}
             />
           </div>
 
           <div className="bg-white/75 border border-white rounded-2xl p-5 mb-6">
             <h4 className="font-bold text-slate-800 mb-4">
-              Rangos registrados durante el día
+              Rangos registrados durante el periodo
             </h4>
 
             <div className="overflow-x-auto">
@@ -647,23 +636,23 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
 
           <div className="bg-white/75 border border-white rounded-2xl p-5 mb-6">
             <h4 className="font-bold text-slate-800 mb-2">
-              Conclusión técnica diaria
+              Análisis temporal
             </h4>
             <p className="text-sm text-slate-700 leading-7">
-              {reporte.conclusion}
+              {(reporte.analisisTemporal || [reporte.conclusion]).map((texto,i)=><span key={i} className="block mb-2">{texto}</span>)}
             </p>
           </div>
 
           <div className="bg-white/75 border border-white rounded-2xl p-5">
             <h4 className="font-bold text-slate-800 mb-4">
-              Mediciones del día
+              Mediciones del periodo
             </h4>
 
             <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-left text-slate-500">
-                    <th className="py-3 px-3">Hora</th>
+                    <th className="py-3 px-3">Fecha y hora</th>
                     <th className="py-3 px-3">Proveedor</th>
                     <th className="py-3 px-3">Conexión</th>
                     <th className="py-3 px-3">Latencia</th>
@@ -680,13 +669,13 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
                   {reporte.mediciones.length === 0 ? (
                     <tr>
                       <td className="py-5 px-3 text-slate-500" colSpan="10">
-                        No hay mediciones para esta fecha.
+                        No hay mediciones para este intervalo.
                       </td>
                     </tr>
                   ) : (
                     reporte.mediciones.map((m, index) => (
                       <tr key={index} className="border-b border-slate-100 hover:bg-white">
-                        <td className="py-3 px-3 font-semibold text-slate-700">{m.hora}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-700">{m.fecha || reporte.fecha} {m.hora}</td>
                         <td className="py-3 px-3">{m.proveedor || "-"}</td>
                         <td className="py-3 px-3">
                           {m.tipo_conexion || "-"}
@@ -695,8 +684,8 @@ export default function ReportesDiarios({ API_URL, token, sondasDisponibles, per
                         <td className="py-3 px-3">{formatearNumero(m.latencia_ms)} ms</td>
                         <td className="py-3 px-3">{formatearNumero(m.jitter_ms)} ms</td>
                         <td className="py-3 px-3">{formatearNumero(m.perdida_paquetes)}%</td>
-                        <td className="py-3 px-3">{formatearNumero(m.ookla_descarga_mbps ?? m.descarga_mbps)} Mbps</td>
-                        <td className="py-3 px-3">{formatearNumero(m.ookla_subida_mbps ?? m.subida_mbps)} Mbps</td>
+                        <td className="py-3 px-3">{formatearNumero(m.ookla_descarga_mbps)} Mbps</td>
+                        <td className="py-3 px-3">{formatearNumero(m.ookla_subida_mbps)} Mbps</td>
                         <td className="py-3 px-3">{formatearNumero(m.iperf_descarga_mbps)} Mbps</td>
                         <td className="py-3 px-3">{formatearNumero(m.iperf_subida_mbps)} Mbps</td>
                       </tr>

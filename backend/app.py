@@ -4,7 +4,9 @@ from pydantic import BaseModel
 from influxdb_client_3 import InfluxDBClient3
 from typing import Optional
 from uuid import uuid4
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from statistics import mean, median
+from math import isfinite
 from zoneinfo import ZoneInfo
 from pathlib import Path
 import os
@@ -29,7 +31,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-INFLUX_HOST = "http://localhost:8181"
+INFLUX_HOST = os.getenv("INFLUX_HOST", "http://localhost:8181")
 INFLUX_DATABASE = "sonda_att"
 INFLUX_TOKEN = os.getenv("INFLUXDB3_AUTH_TOKEN")
 
@@ -39,18 +41,15 @@ client = InfluxDBClient3(
     database=INFLUX_DATABASE
 )
 
-USERS = {
-    "admin": {
-        "password": os.getenv("ADMIN_PASSWORD", ""),
-        "role": "admin",
-        "nombre": "Administrador"
-    },
-    "usuario": {
-        "password": os.getenv("USER_PASSWORD", ""),
-        "role": "user",
-        "nombre": "Usuario"
-    }
-}
+# Usuarios del prototipo: se habilitan solo si se configura una contraseña.
+USERS = {}
+for username, variable, role, nombre in (
+    ("admin", "NEXORA_ADMIN_PASSWORD", "admin", "Administrador"),
+    ("usuario", "NEXORA_USER_PASSWORD", "user", "Usuario"),
+):
+    password = os.getenv(variable)
+    if password:
+        USERS[username] = {"password": password, "role": role, "nombre": nombre}
 
 ACTIVE_TOKENS = {}
 
@@ -1186,6 +1185,90 @@ def finalizar_perfil(perfil_id: str, user=Depends(requiere_admin)):
     }
 
 
+# Consulta temporal independiente del dashboard (intervalo semiabierto [inicio, fin)).
+def validar_intervalo(inicio, fin):
+    try:
+        a = datetime.fromisoformat(str(inicio).replace("Z", "+00:00"))
+        b = datetime.fromisoformat(str(fin).replace("Z", "+00:00"))
+        if a.tzinfo is None or b.tzinfo is None:
+            raise ValueError()
+        a, b = a.astimezone(timezone.utc), b.astimezone(timezone.utc)
+        if not timedelta(0) < b - a <= timedelta(days=7):
+            raise ValueError()
+        return a, b
+    except (ValueError, TypeError, OverflowError):
+        raise HTTPException(status_code=400, detail="Selecciona un intervalo válido de hasta siete días con zona horaria.")
+
+
+def filas_intervalo(sonda_id, inicio, fin, perfil=None):
+    if perfil:
+        a = fecha_utc(perfil.get("fechaInicioUtc"))
+        b = fecha_utc(perfil.get("fechaFinUtc"))
+        if a is None:
+            return []
+        inicio = max(inicio, a)
+        if b is not None:
+            fin = min(fin, b)
+    if inicio >= fin:
+        return []
+    sid = sql_literal(sonda_id)
+    query = f"""
+    SELECT * FROM red_qos
+    WHERE (dispositivo = '{sid}' OR host = '{sid}')
+      AND time >= timestamp '{inicio.isoformat()}'
+      AND time < timestamp '{fin.isoformat()}'
+    ORDER BY time ASC LIMIT 1001
+    """
+    try:
+        rows = client.query(query=query).to_pylist()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error consultando InfluxDB: {e}")
+    if len(rows) > 1000:
+        raise HTTPException(status_code=422, detail="El intervalo supera 1000 registros; reduce el rango para evitar truncar datos.")
+    return [r for r in rows if (t := fecha_utc(r.get("time"))) is not None and inicio <= t < fin]
+
+
+def numero_finito(v):
+    try:
+        n = float(v)
+        return n if isfinite(n) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def fila_intervalo(row, sonda_id, perfil):
+    # No atribuir velocidades antiguas a Ookla sin un campo explícito.
+    item = convertir_fila_historico(row, sonda_defecto=sonda_id)
+    item.pop("ip_publica", None)
+    item["timestamp"] = fecha_utc(row.get("time")).isoformat()
+    campos = {"latencia": ("latencia_promedio_ms", "latency_ms"), "jitter": ("jitter_ms",),
+              "perdida": ("perdida_porcentaje", "packet_loss"), "tes": ("tes_ms",), "tees": ("tees_pct",),
+              "descarga": ("vb_mbps", "download_mbps"), "subida": ("vs_mbps", "upload_mbps"),
+              "iperf_descarga": ("iperf_vb_mbps",), "iperf_subida": ("iperf_vs_mbps",)}
+    for key, aliases in campos.items():
+        item[key] = numero_finito(valor(row, *aliases, defecto=None))
+    item["ookla_descarga"] = numero_finito(row.get("ookla_vb_mbps"))
+    item["ookla_subida"] = numero_finito(row.get("ookla_vs_mbps"))
+    item["http"] = numero_finito(valor(row, "http_ms", "tiempo_respuesta_promedio_ms", defecto=None))
+    for key, speed, plan in [("cvb", "ookla_descarga", "planDescargaMbps"), ("cvs", "ookla_subida", "planSubidaMbps")]:
+        p = numero_finito((perfil or {}).get(plan))
+        item[key] = item[speed] / p * 100 if p and p > 0 and item[speed] is not None else None
+    return item
+
+
+@app.get("/metricas/intervalo/{sonda_id}")
+def obtener_intervalo(sonda_id: str, inicio: str, fin: str, perfil_id: Optional[str] = None, user=Depends(usuario_actual)):
+    a, b = validar_intervalo(inicio, fin)
+    perfil = buscar_perfil(perfil_id) if perfil_id else None
+    if perfil_id and not perfil:
+        raise HTTPException(status_code=404, detail="Perfil no encontrado.")
+    if perfil and perfil.get("sonda") != sonda_id:
+        raise HTTPException(status_code=409, detail="El perfil no pertenece a la sonda.")
+    rows = filas_intervalo(sonda_id, a, b, perfil)
+    return {"inicio": a.isoformat(), "fin": b.isoformat(), "total": len(rows),
+            "mediciones": [fila_intervalo(r, sonda_id, perfil) for r in rows]}
+
+
 @app.get("/perfiles/{perfil_id}/metricas/historico")
 def obtener_historico_por_perfil(
     perfil_id: str,
@@ -1621,11 +1704,80 @@ def generar_conclusion_diaria_sin_promedios(
     )
 
 
+def analizar_periodo(mediciones, inicio, fin, plan_descarga, plan_subida, con_perfil):
+    tz = ZoneInfo("America/La_Paz")
+    def local(t):
+        return t.astimezone(tz).strftime("%d/%m %H:%M:%S")
+    datos = sorted([(fecha_utc(m.get("timestamp")), m) for m in mediciones if fecha_utc(m.get("timestamp"))], key=lambda x: x[0])
+    if not datos:
+        return ["No hay registros en el intervalo seleccionado; no es posible evaluar su comportamiento."]
+    n = len(datos)
+    textos = [f"Intervalo solicitado: {local(inicio)} a {local(fin)} (hora de Bolivia, fin excluido). Se registraron {n} ciclos entre {local(datos[0][0])} y {local(datos[-1][0])}. Intervalo nominal: 20 min."]
+    saltos = [(a[0], b[0]) for a, b in zip(datos, datos[1:]) if (b[0]-a[0]).total_seconds() > 1800]
+    if saltos:
+        a, b = max(saltos, key=lambda ab: ab[1]-ab[0])
+        textos.append(f"Se identificaron {len(saltos)} saltos entre registros mayores a 30 min; el mayor fue de {(b-a).total_seconds()/60:.1f} min ({local(a)} a {local(b)}). Un vacío de adquisición no demuestra una caída de Internet.")
+    else:
+        textos.append("No se observaron saltos internos superiores a 30 min entre los registros; esto no garantiza cobertura de todo el intervalo solicitado.")
+    p = PARAMETROS_CUMPLIMIENTO_DEFAULT
+    specs = [("latencia_ms", "Latencia", "ms", p["latenciaMaximaMs"], False),
+             ("jitter_ms", "Jitter", "ms", p["jitterMaximoMs"], False),
+             ("perdida_paquetes", "Pérdida", "%", p["perdidaMaximaPct"], False),
+             ("tes_ms", "TES", "ms", p["tesMaximoMs"], False),
+             ("tees_pct", "TEES", "%", p["teesMinimoPct"], True),
+             ("ookla_descarga_mbps", "Descarga Ookla", "Mbps", plan_descarga*p["cvbMinimoPct"]/100 if con_perfil and plan_descarga>0 else None, True),
+             ("ookla_subida_mbps", "Subida Ookla", "Mbps", plan_subida*p["cvsMinimoPct"]/100 if con_perfil and plan_subida>0 else None, True),
+             ("iperf_descarga_mbps", "Descarga iperf3", "Mbps", None, True),
+             ("iperf_subida_mbps", "Subida iperf3", "Mbps", None, True),
+             ("http_ms", "HTTP (unidad registrada)", "ms", None, False)]
+    for key, nombre, unidad, limite, minimo in specs:
+        serie = [(t, numero_finito(m.get(key))) for t,m in datos]
+        validos = [(t,v) for t,v in serie if v is not None]
+        if not validos:
+            textos.append(f"{nombre}: sin datos válidos (0/{n}).")
+            continue
+        tmin, vmin = min(validos, key=lambda tv: tv[1]); tmax, vmax = max(validos, key=lambda tv: tv[1])
+        texto = f"{nombre}: {len(validos)}/{n} resultados válidos; media {mean(v for _,v in validos):.2f} {unidad}; mínimo {vmin:.2f} {unidad} a las {local(tmin)} y máximo {vmax:.2f} {unidad} a las {local(tmax)}."
+        if limite is not None:
+            bloques, actual = [], []
+            for t,v in serie:
+                fuera = v is not None and (v < limite if minimo else v > limite)
+                if actual and (not fuera or (t-actual[-1]).total_seconds()>1800):
+                    bloques.append(actual); actual=[]
+                if fuera: actual.append(t)
+            if actual: bloques.append(actual)
+            nf = sum(map(len,bloques))
+            texto += f" {nf}/{len(validos)} fuera del umbral de referencia ({'mín.' if minimo else 'máx.'} {limite:g} {unidad})."
+            sostenidos = [x for x in bloques if len(x)>=2]
+            if sostenidos:
+                largo = max(sostenidos, key=len)
+                texto += f" Se observaron {len(sostenidos)} secuencias consecutivas fuera del umbral; la más extensa abarcó {len(largo)} registros, de {local(largo[0])} a {local(largo[-1])}."
+        if key.startswith("ookla_") and len(validos)>=4:
+            base = median(v for _,v in validos)
+            horas = {}
+            for t,v in validos:
+                h=t.astimezone(tz).replace(minute=0,second=0,microsecond=0)
+                horas.setdefault(h, []).append(v)
+            completas = [(h,mean(vs),len(vs)) for h,vs in horas.items() if len(vs)>=2]
+            if completas and base>0:
+                h,v,k = min(completas,key=lambda x:x[1])
+                if v <= base*.8:
+                    texto += f" La hora con menor media (al menos 2 resultados) fue {local(h)}: {v:.2f} {unidad} (n={k}), {(1-v/base)*100:.1f}% por debajo de la mediana del periodo."
+        textos.append(texto)
+    textos.append("Para HTTP debe verificarse la consistencia de unidades e implementación entre versiones de la sonda.")
+    if not con_perfil:
+        textos.append("Sin perfil seleccionado no se comparan velocidades con el plan, porque este puede haber cambiado durante el intervalo.")
+    textos.append("Los umbrales son referencias configuradas en Nexora; los resultados por muestra no equivalen a una certificación regulatoria. Una degradación puede ser compatible con congestión, pero no permite atribuir su causa sin información adicional. Los datos faltantes se excluyen, no se consideran cero.")
+    return textos
+
+
 @app.get("/reportes/diario/{sonda_id}")
 def obtener_reporte_diario(
     sonda_id: str,
-    fecha: str,
+    fecha: Optional[str] = None,
     perfil_id: Optional[str] = None,
+    inicio: Optional[str] = None,
+    fin: Optional[str] = None,
     user=Depends(usuario_actual)
 ):
     """
@@ -1656,48 +1808,18 @@ def obtener_reporte_diario(
                 detail="El perfil seleccionado no pertenece a la sonda indicada."
             )
 
-    try:
-        fecha_inicio = datetime.fromisoformat(f"{fecha}T00:00:00-04:00")
-        fecha_fin = datetime.fromisoformat(f"{fecha}T23:59:59-04:00")
-
-        inicio_utc = fecha_inicio.astimezone(timezone.utc).isoformat()
-        fin_utc = fecha_fin.astimezone(timezone.utc).isoformat()
-    except Exception:
-        raise HTTPException(
-            status_code=400,
-            detail="Formato de fecha inválido. Usa YYYY-MM-DD."
-        )
-
-    sonda_sql = sql_literal(sonda_id)
-
-    # Primero consultamos únicamente la sonda y el día seleccionado.
-    # Después aplicamos la ventana exacta del perfil en Python. Esto evita
-    # que una interpretación distinta del literal TIMESTAMP en InfluxDB
-    # incluya mediciones anteriores a la activación del perfil.
-    condiciones = (
-        f"(dispositivo = '{sonda_sql}' OR host = '{sonda_sql}') "
-        f"AND time >= timestamp '{sql_literal(inicio_utc)}' "
-        f"AND time <= timestamp '{sql_literal(fin_utc)}'"
-    )
-
-    query = f"""
-    SELECT *
-    FROM red_qos
-    WHERE {condiciones}
-    ORDER BY time ASC
-    """
-
-    try:
-        table = client.query(query=query)
-        rows = table.to_pylist()
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error consultando InfluxDB: {str(e)}"
-        )
-
-    if perfil:
-        rows = filtrar_filas_por_perfil(rows, perfil)
+    if inicio is not None or fin is not None:
+        fecha_inicio, fecha_fin = validar_intervalo(inicio, fin)
+    else:
+        try:
+            fecha_inicio = datetime.fromisoformat(f"{fecha}T00:00:00-04:00")
+            fecha_fin = fecha_inicio + timedelta(days=1)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Formato de fecha inválido. Usa YYYY-MM-DD.")
+    zona = ZoneInfo("America/La_Paz")
+    fecha = fecha_inicio.astimezone(zona).strftime("%Y-%m-%d")
+    periodo = f"{fecha_inicio.astimezone(zona):%Y-%m-%d %H:%M} a {fecha_fin.astimezone(zona):%Y-%m-%d %H:%M} (Bolivia)"
+    rows = filas_intervalo(sonda_id, fecha_inicio, fecha_fin, perfil)
 
     sonda = buscar_sonda(sonda_id) or {}
 
@@ -1726,6 +1848,8 @@ def obtener_reporte_diario(
         tiempo = valor(row, "time", defecto="")
 
         mediciones.append({
+            "timestamp": fecha_utc(tiempo).isoformat(),
+            "fecha": convertir_hora_bolivia(tiempo, "%Y-%m-%d"),
             "hora": convertir_hora_bolivia(tiempo, "%H:%M:%S"),
             "proveedor": valor(row, "proveedor_detectado", "ookla_isp", defecto="desconocido"),
             "interfaz": valor(row, "interfaz_medicion", defecto=""),
@@ -1741,15 +1865,20 @@ def obtener_reporte_diario(
             "ookla_subida_mbps": valor(row, "ookla_vs_mbps", defecto=None),
             "iperf_descarga_mbps": valor(row, "iperf_vb_mbps", defecto=None),
             "iperf_subida_mbps": valor(row, "iperf_vs_mbps", defecto=None),
+            "http_ms": valor(row, "http_ms", "tiempo_respuesta_promedio_ms", defecto=None),
         })
+
+    for m in mediciones:
+        for k in ("latencia_ms", "jitter_ms", "perdida_paquetes", "tes_ms", "tees_pct", "descarga_mbps", "subida_mbps", "ookla_descarga_mbps", "ookla_subida_mbps", "iperf_descarga_mbps", "iperf_subida_mbps", "http_ms"):
+            m[k] = numero_finito(m[k])
 
     latencias = [m["latencia_ms"] for m in mediciones]
     jitters = [m["jitter_ms"] for m in mediciones]
     perdidas = [m["perdida_paquetes"] for m in mediciones]
     tes = [m["tes_ms"] for m in mediciones]
     tees = [m["tees_pct"] for m in mediciones]
-    descargas = [m["descarga_mbps"] for m in mediciones]
-    subidas = [m["subida_mbps"] for m in mediciones]
+    descargas = [m["ookla_descarga_mbps"] for m in mediciones]
+    subidas = [m["ookla_subida_mbps"] for m in mediciones]
 
     minimos = {
         "latencia_ms": calcular_minimo(latencias),
@@ -1773,12 +1902,12 @@ def obtener_reporte_diario(
 
     cumplimiento_descarga_max = porcentaje_cumplimiento(
         maximos["descarga_mbps"],
-        plan_descarga
+        plan_descarga if perfil else 0
     )
 
     cumplimiento_subida_max = porcentaje_cumplimiento(
         maximos["subida_mbps"],
-        plan_subida
+        plan_subida if perfil else 0
     )
 
     estado_descarga = calcular_estado_cvb(cumplimiento_descarga_max)
@@ -1803,38 +1932,20 @@ def obtener_reporte_diario(
         estado_general = "Sin datos"
     elif "No cumple" in estados:
         estado_general = "No cumple"
-    elif "Sin datos" in estados:
+    elif "Sin datos" in estados or any(m.get(k) is None for m in mediciones for k in ("latencia_ms", "jitter_ms", "perdida_paquetes", "tes_ms", "tees_pct", "ookla_descarga_mbps", "ookla_subida_mbps")):
         estado_general = "Parcial"
     else:
         estado_general = "Cumple"
 
-    conclusion = generar_conclusion_diaria_sin_promedios(
-        sonda_id=sonda_id,
-        proveedor=proveedor,
-        plan_descarga=plan_descarga,
-        plan_subida=plan_subida,
-        minimos=minimos,
-        maximos=maximos,
-        cumplimiento_descarga_max=cumplimiento_descarga_max,
-        cumplimiento_subida_max=cumplimiento_subida_max,
-        estado_general=estado_general,
-        total_mediciones=len(mediciones)
-    )
-
-    if perfil:
-        if len(mediciones) == 0:
-            conclusion = (
-                f"No se registraron mediciones del perfil '{perfil.get('nombre', perfil_id)}' "
-                f"durante la fecha seleccionada. No es posible emitir una conclusión técnica diaria."
-            )
-        else:
-            conclusion = (
-                f"Perfil de medición: {perfil.get('nombre', perfil_id)}. "
-                + conclusion
-            )
-
+    analisis = analizar_periodo(mediciones, fecha_inicio, fecha_fin, plan_descarga, plan_subida, bool(perfil))
+    # Conservar los campos de resumen anteriores, pero describir el periodo real.
+    conclusion = " ".join(analisis)
     return {
         "ok": True,
+        "periodo": periodo,
+        "inicio": fecha_inicio.isoformat(),
+        "fin": fecha_fin.isoformat(),
+        "analisisTemporal": analisis,
         "fecha": fecha,
         "perfil": perfil,
         "sonda": {

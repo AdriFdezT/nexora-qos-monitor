@@ -1,0 +1,4 @@
+import React from "react";
+export const SIGLAS = { LAT: "Latencia de red", JIT: "Jitter · variación del retardo", PP: "Pérdida de paquetes", TES: "Tiempo de establecimiento de sesión TCP", TEES: "Tasa de éxito en el establecimiento de sesiones TCP", CVB: "Cumplimiento de velocidad de bajada", CVS: "Cumplimiento de velocidad de subida", PSC: "Porcentaje de sesiones caídas", HTTP: "Tiempo de respuesta HTTP" };
+export const descripcionIndicador = nombre => (String(nombre).startsWith("LAT / JIT") ? `${SIGLAS.LAT} · ${SIGLAS.JIT}` : "") || SIGLAS[String(nombre).split(/\s|\(/)[0]] || (nombre === "Jitter" ? SIGLAS.JIT : "");
+export function NombreIndicador({nombre,className=""}) { const d=descripcionIndicador(nombre); return <div className="min-w-0"><span className={className}>{nombre}</span>{d&&<span className="nx-indicator-description">{d}</span>}</div>; }

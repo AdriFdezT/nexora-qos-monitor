@@ -1,9 +1,0 @@
-{
-  "latenciaMaximaMs": 100.0,
-  "jitterMaximoMs": 30.0,
-  "perdidaMaximaPct": 1.0,
-  "descargaMinimaMbps": 120.0,
-  "subidaMinimaMbps": 20.0,
-  "umbralBuenoPct": 80.0,
-  "umbralRegularPct": 50.0
-}

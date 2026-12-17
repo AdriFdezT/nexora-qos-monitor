@@ -1,7 +1,10 @@
+import { NombreIndicador } from "./components/Indicadores";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import GestionSondas from "./components/GestionSondas";
 import ReportesDiarios from "./components/ReportesDiarios";
+import HistorialTemporal from "./components/HistorialTemporal";
+import ComparadorCampanas from "./components/ComparadorCampanas";
 
 import {
   Activity,
@@ -48,7 +51,7 @@ const API_URL = "/api";
 const INTERVALO_ACTUALIZACION_MS = 30000;
 const PRODUCTO_NOMBRE = "Nexora";
 const PRODUCTO_SUBTITULO = "Observabilidad y calidad de conectividad";
-const PRODUCTO_VERSION = "Versión 1.0";
+const PRODUCTO_VERSION = "Versión 2.1";
 
 const PARAMETROS_CUMPLIMIENTO_DEFAULT = {
   normativa: "RAR ATT-DJ-RAR-TL LP 700/2025",
@@ -281,14 +284,21 @@ function Semaforo({ estado, label }) {
   );
 }
 
-function Card({ title, value, unit, icon, estado }) {
+function NexoraMarca({ grande = false }) {
+  return <div className={`nx-brand ${grande ? "nx-brand-lg" : ""}`}>
+    <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#2563eb"/><path d="M13 34V14L35 34V14" stroke="white" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none"/><circle cx="35" cy="14" r="3.5" fill="#67e8f9"/></svg>
+    <div><span className="nx-wordmark">Nexora</span><span className="nx-brand-caption">Observabilidad de red</span></div>
+  </div>;
+}
+
+function Card({ title, value, unit, icon, estado, anterior = false }) {
   const estadoNormalizado = normalizarEstado(estado);
   const estilo = obtenerEstiloEstado(estadoNormalizado);
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm p-5 border border-slate-200 min-w-0 h-full">
+    <div className="nx-kpi bg-white rounded-2xl shadow-sm p-5 border border-slate-200 min-w-0 h-full">
       <div className="flex items-center justify-between gap-3 mb-5">
-        <p className="text-sm font-semibold text-slate-500 truncate">{title}</p>
+        <div className="min-w-0"><NombreIndicador nombre={title} className="text-sm font-semibold text-slate-700"/></div>
 
         <div className="shrink-0 bg-blue-50 text-blue-700 p-2.5 rounded-xl">
           {icon}
@@ -308,7 +318,7 @@ function Card({ title, value, unit, icon, estado }) {
             className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${estilo.badge}`}
           >
             <span className={`w-2.5 h-2.5 rounded-full ${estilo.dot}`}></span>
-            {estadoNormalizado}
+            {anterior ? "Último registro · no actual" : estadoNormalizado}
           </span>
         </div>
       )}
@@ -316,7 +326,14 @@ function Card({ title, value, unit, icon, estado }) {
   );
 }
 
-function Login({ onLogin }) {
+function BotonTema({tema, alternar}) {
+  const oscuro=tema === "dark";
+  return <button type="button" className="nx-theme-toggle" aria-label={oscuro?"Activar modo claro":"Activar modo oscuro"} aria-pressed={oscuro} onClick={alternar} title={oscuro?"Modo claro":"Modo oscuro"}>
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{oscuro?<><circle cx="12" cy="12" r="4"/>{[0,45,90,135,180,225,270,315].map(a=><path key={a} d="M12 2v2" transform={`rotate(${a} 12 12)`}/>)}</>:<path d="M20.5 15.2A8.8 8.8 0 0 1 8.8 3.5 9 9 0 1 0 20.5 15.2Z"/>}</svg>
+    <span>{oscuro?"Modo claro":"Modo oscuro"}</span>
+  </button>;
+}
+function Login({ onLogin, tema, alternarTema }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [mostrarPassword, setMostrarPassword] = useState(false);
@@ -346,151 +363,39 @@ function Login({ onLogin }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white relative overflow-hidden flex items-center justify-center px-4">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,#1d4ed8,transparent_35%),radial-gradient(circle_at_bottom_right,#0f766e,transparent_35%)] opacity-60"></div>
-
-      <div className="absolute inset-0 opacity-10 bg-[linear-gradient(to_right,#ffffff_1px,transparent_1px),linear-gradient(to_bottom,#ffffff_1px,transparent_1px)] bg-[size:48px_48px]"></div>
-
-      <div className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
-        <section className="hidden lg:block">
-          <div className="mb-8">
-            <p className="text-blue-300 font-semibold uppercase tracking-[0.3em] text-sm">
-              Observabilidad de conectividad
-            </p>
-
-            <h1 className="text-5xl font-bold mt-4 leading-tight">
-              {PRODUCTO_NOMBRE}
-            </h1>
-
-            <p className="text-blue-200 mt-3 text-xl font-semibold">
-              {PRODUCTO_SUBTITULO}
-            </p>
-
-            <p className="text-slate-300 mt-5 text-lg leading-8">
-              Visualización de métricas de red, estado de sondas, alertas y análisis técnico para supervisión de servicios de internet.
-            </p>
+    <div className="nx-login">
+      <section className="nx-login-story">
+        <NexoraMarca grande />
+        <div className="nx-login-copy">
+          <p className="nx-kicker">PLATAFORMA DE MONITOREO</p>
+          <h1>Calidad de conectividad,<br/>con evidencia.</h1>
+          <p>Monitoreo de sondas, análisis de calidad de servicio y visualización histórica de métricas de red.</p>
+          <div className="nx-login-features">
+            <span><Activity size={19}/> Indicadores de QoS</span>
+            <span><Clock size={19}/> Análisis temporal</span>
+            <span><BarChart3 size={19}/> Reportes técnicos</span>
           </div>
-
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-white/10 backdrop-blur border border-white/10 rounded-2xl p-5">
-              <Server className="text-blue-300 mb-3" />
-              <p className="font-bold">API</p>
-              <p className="text-sm text-green-300 mt-1">Online</p>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur border border-white/10 rounded-2xl p-5">
-              <Database className="text-blue-300 mb-3" />
-              <p className="font-bold">InfluxDB</p>
-              <p className="text-sm text-green-300 mt-1">Conectado</p>
-            </div>
-
-            <div className="bg-white/10 backdrop-blur border border-white/10 rounded-2xl p-5">
-              <Network className="text-blue-300 mb-3" />
-              <p className="font-bold">MQTT</p>
-              <p className="text-sm text-green-300 mt-1">Activo</p>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white/95 text-slate-900 rounded-3xl shadow-2xl p-8 border border-white/40">
-          <div className="text-center mb-8">
-            <h2 className="text-3xl font-bold">Acceso a {PRODUCTO_NOMBRE}</h2>
-
-            <p className="text-sm text-slate-500 mt-2">
-              Ingresa tus credenciales para acceder al panel de monitoreo.
-            </p>
-          </div>
-
+          <div className="nx-login-network" aria-hidden="true"><svg viewBox="0 0 540 125"><g stroke="#64748b" opacity=".28">{[15,45,75,105].map(y=><path key={y} d={`M0 ${y} H540`}/>)}{[0,90,180,270,360,450,540].map(x=><path key={x} d={`M${x} 0 V125`}/>)}</g><path d="M0 88 L48 83 L90 90 L135 50 L180 67 L225 43 L270 59 L315 23 L360 46 L405 32 L450 54 L495 23 L540 34" fill="none" stroke="#60a5fa" strokeWidth="2.6"/><path d="M0 111 L48 105 L90 110 L135 94 L180 96 L225 91 L270 102 L315 79 L360 91 L405 83 L450 92 L495 78 L540 86" fill="none" stroke="#2dd4bf" strokeWidth="2"/></svg></div>
+        </div>
+        <footer>Investigación aplicada · Calidad de servicio de Internet</footer>
+      </section>
+      <section className="nx-login-panel">
+        <div className="nx-login-theme"><BotonTema tema={tema} alternar={alternarTema}/></div>
+        <div className="nx-login-mobile"><NexoraMarca/></div>
+        <div className="nx-login-form">
+          <div className="nx-login-lock"><Lock size={22}/></div>
+          <h2>Inicio de sesión</h2>
+          <p className="text-slate-500 text-sm mt-2 mb-8">Accede al panel de monitoreo con tus credenciales.</p>
           <form onSubmit={iniciarSesion} className="space-y-5">
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Usuario
-              </label>
-
-              <div className="relative">
-                <User className="absolute left-4 top-3.5 text-slate-400" size={20} />
-                <input
-                  type="text"
-                  className="w-full border border-slate-300 rounded-2xl pl-12 pr-4 py-3 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
-                  placeholder="Ingresa tu usuario"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Contraseña
-              </label>
-
-              <div className="relative">
-                <Lock className="absolute left-4 top-3.5 text-slate-400" size={20} />
-
-                <input
-                  type={mostrarPassword ? "text" : "password"}
-                  className="w-full border border-slate-300 rounded-2xl pl-12 pr-12 py-3 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
-                  placeholder="Ingresa tu contraseña"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setMostrarPassword(!mostrarPassword)}
-                  className="absolute right-4 top-3.5 text-slate-400 hover:text-slate-700"
-                >
-                  {mostrarPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-2xl px-4 py-3">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={cargando}
-              className="w-full bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-bold py-4 rounded-2xl transition shadow-lg"
-            >
-              {cargando ? "Verificando credenciales..." : "Ingresar al panel"}
-            </button>
+            <div><label htmlFor="nx-user" className="block text-sm font-semibold text-slate-700 mb-2">Usuario</label><div className="relative"><User className="absolute left-3 top-3 text-slate-400" size={19}/><input id="nx-user" autoComplete="username" type="text" className="nx-login-input" placeholder="Nombre de usuario" value={username} onChange={e=>setUsername(e.target.value)} required/></div></div>
+            <div><label htmlFor="nx-password" className="block text-sm font-semibold text-slate-700 mb-2">Contraseña</label><div className="relative"><Lock className="absolute left-3 top-3 text-slate-400" size={19}/><input id="nx-password" autoComplete="current-password" type={mostrarPassword?"text":"password"} className="nx-login-input pr-12" placeholder="Contraseña" value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" aria-label={mostrarPassword?"Ocultar contraseña":"Mostrar contraseña"} onClick={()=>setMostrarPassword(!mostrarPassword)} className="absolute right-3 top-3 text-slate-500">{mostrarPassword?<EyeOff size={19}/>:<Eye size={19}/>}</button></div></div>
+            {error&&<div role="alert" className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">{error}</div>}
+            <button type="submit" disabled={cargando} className="nx-login-submit">{cargando?"Verificando credenciales…":"Ingresar al panel"}</button>
           </form>
-
-          <div className="mt-6 grid grid-cols-3 gap-3 text-xs">
-            <div className="bg-green-50 border border-green-200 text-green-700 rounded-xl p-3 text-center font-semibold">
-              API Online
-            </div>
-            <div className="bg-green-50 border border-green-200 text-green-700 rounded-xl p-3 text-center font-semibold">
-              BD Online
-            </div>
-            <div className="bg-green-50 border border-green-200 text-green-700 rounded-xl p-3 text-center font-semibold">
-              MQTT Activo
-            </div>
-          </div>
-
-          <div className="mt-6 bg-slate-50 rounded-2xl p-4 text-sm text-slate-600 border border-slate-200">
-            <p className="font-semibold text-slate-800 mb-1">
-              Usuarios de prueba:
-            </p>
-            <p>
-              Admin: <strong>credenciales configuradas por el administrador</strong>
-            </p>
-            <p>
-              Usuario: <strong>credenciales configuradas por el administrador</strong>
-            </p>
-          </div>
-
-          <p className="text-xs text-slate-400 text-center mt-6">
-            {PRODUCTO_NOMBRE} · {PRODUCTO_VERSION}
-          </p>
-        </section>
-      </div>
+          <p className="nx-login-access"><Shield size={16}/> Acceso reservado a usuarios autorizados.</p>
+        </div>
+        <footer>{PRODUCTO_NOMBRE} · {PRODUCTO_VERSION}</footer>
+      </section>
     </div>
   );
 }
@@ -875,7 +780,7 @@ function CumplimientoCard({ cumplimiento }) {
             className="flex items-center justify-between gap-3 bg-white/80 border border-white rounded-xl px-4 py-3 min-w-0"
           >
             <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-800">{criterio.nombre}</p>
+              <NombreIndicador nombre={criterio.nombre} className="text-xs font-bold text-slate-800"/>
               <p className="text-[11px] text-slate-500 truncate">{criterio.referencia}</p>
             </div>
             <div className="shrink-0">
@@ -921,7 +826,7 @@ function ParametrosCumplimientoPanel({ parametros }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {resumenParametros.map((item) => (
           <div key={item.etiqueta} className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-            <p className="text-xs uppercase tracking-wide text-slate-500 font-semibold">{item.etiqueta}</p>
+            <NombreIndicador nombre={item.etiqueta} className="text-xs font-semibold text-slate-700"/>
             <p className="text-base font-bold text-slate-800 mt-2">{item.valor || "-"}</p>
           </div>
         ))}
@@ -1896,8 +1801,8 @@ function ComparacionVelocidadPanel({ token, sondaSeleccionada }) {
               <XAxis dataKey="hora" />
               <YAxis />
               <Tooltip />
-              <Line type="monotone" dataKey="ookla_descarga_mbps" name="Ookla descarga" stroke="#2563eb" strokeWidth={3} dot={false} connectNulls />
-              <Line type="monotone" dataKey="iperf_descarga_mbps" name="iperf3 descarga" stroke="#d97706" strokeWidth={3} dot={false} connectNulls />
+              <Line type="linear" dataKey="ookla_descarga_mbps" name="Ookla descarga" stroke="#2563eb" strokeWidth={3} dot={{ r: 2 }} connectNulls={false} />
+              <Line type="linear" dataKey="iperf_descarga_mbps" name="iperf3 descarga" stroke="#d97706" strokeWidth={3} dot={{ r: 2 }} connectNulls={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -1912,229 +1817,12 @@ function ComparacionVelocidadPanel({ token, sondaSeleccionada }) {
               <XAxis dataKey="hora" />
               <YAxis />
               <Tooltip />
-              <Line type="monotone" dataKey="ookla_subida_mbps" name="Ookla subida" stroke="#2563eb" strokeWidth={3} dot={false} connectNulls />
-              <Line type="monotone" dataKey="iperf_subida_mbps" name="iperf3 subida" stroke="#d97706" strokeWidth={3} dot={false} connectNulls />
+              <Line type="linear" dataKey="ookla_subida_mbps" name="Ookla subida" stroke="#2563eb" strokeWidth={3} dot={{ r: 2 }} connectNulls={false} />
+              <Line type="linear" dataKey="iperf_subida_mbps" name="iperf3 subida" stroke="#d97706" strokeWidth={3} dot={{ r: 2 }} connectNulls={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
       </section>
-    </div>
-  );
-}
-
-
-function HistorialPanel({
-  historico,
-  perfiles,
-  token,
-  parametros,
-  configuracionSonda,
-}) {
-  const [perfilSeleccionado, setPerfilSeleccionado] = useState("");
-  const [historicoPerfil, setHistoricoPerfil] = useState([]);
-  const [cargando, setCargando] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const cargar = async () => {
-      if (!perfilSeleccionado) {
-        setHistoricoPerfil([]);
-        setError("");
-        return;
-      }
-
-      setCargando(true);
-      setError("");
-
-      try {
-        const res = await axios.get(
-          `${API_URL}/perfiles/${perfilSeleccionado}/metricas/historico?limite=500`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          }
-        );
-
-        setHistoricoPerfil(res.data.mediciones || []);
-      } catch (err) {
-        setHistoricoPerfil([]);
-        setError(
-          err.response?.data?.detail ||
-            "No se pudo cargar el historial de este perfil."
-        );
-      } finally {
-        setCargando(false);
-      }
-    };
-
-    cargar();
-  }, [perfilSeleccionado, token]);
-
-  const perfilActual = perfiles.find(
-    (perfil) => perfil.id === perfilSeleccionado
-  );
-
-  const datos = perfilSeleccionado ? historicoPerfil : historico;
-
-  const proveedoresDetectados = [
-    ...new Set(
-      (datos || [])
-        .map((item) => item?.proveedor)
-        .filter(
-          (valor) =>
-            valor &&
-            valor !== "desconocido" &&
-            valor !== "desconocida"
-        )
-    ),
-  ];
-
-  const proveedorHistorial =
-    proveedoresDetectados.length > 0
-      ? proveedoresDetectados.join(", ")
-      : "Sin datos";
-
-  const configuracionEvaluacion = perfilActual
-    ? {
-        ...configuracionSonda,
-        ubicacion: perfilActual.ubicacion,
-        planDescargaMbps: perfilActual.planDescargaMbps,
-        planSubidaMbps: perfilActual.planSubidaMbps,
-      }
-    : configuracionSonda;
-
-  return (
-    <div>
-      <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
-          <div>
-            <p className="text-xs uppercase tracking-wider font-semibold text-blue-700">
-              Consulta histórica
-            </p>
-            <h2 className="text-2xl font-bold text-slate-900 mt-1">
-              Historial de mediciones
-            </h2>
-            <p className="text-sm text-slate-500 mt-2">
-              Puedes revisar la vista actual o aislar únicamente las mediciones
-              realizadas durante un perfil específico.
-            </p>
-          </div>
-
-          <div className="min-w-[280px]">
-            <label className="block text-xs uppercase tracking-wide text-slate-500 font-semibold mb-2">
-              Filtrar por perfil
-            </label>
-            <select
-              value={perfilSeleccionado}
-              onChange={(e) => setPerfilSeleccionado(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-4 py-3 bg-white outline-none focus:ring-2 focus:ring-blue-600"
-            >
-              <option value="">Vista de la sonda seleccionada</option>
-              {perfiles.map((perfil) => (
-                <option key={perfil.id} value={perfil.id}>
-                  {perfil.nombre} · {perfil.sonda}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {perfilActual && (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mt-5 pt-5 border-t border-slate-200">
-            <div>
-              <p className="text-xs text-slate-500">Perfil</p>
-              <p className="font-bold text-slate-800">{perfilActual.nombre}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Responsable</p>
-              <p className="font-bold text-slate-800">
-                {perfilActual.responsable || "-"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Proveedor</p>
-              <p className="font-bold text-slate-800">
-                {proveedorHistorial}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Registros cargados</p>
-              <p className="font-bold text-slate-800">{datos.length}</p>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {error && (
-        <div className="mb-6 bg-red-50 border border-red-200 text-red-700 rounded-xl p-4">
-          {error}
-        </div>
-      )}
-
-      {cargando ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
-          Cargando historial del perfil...
-        </div>
-      ) : (
-        <>
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl shadow-sm p-6 border border-slate-200">
-              <h2 className="text-xl font-bold text-slate-800 mb-1">
-                Latencia y jitter
-              </h2>
-              <p className="text-sm text-slate-500 mb-4">
-                Evolución de estabilidad de la conexión.
-              </p>
-
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={datos}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="hora" />
-                  <YAxis />
-                  <Tooltip />
-                  <Line
-                    type="monotone"
-                    dataKey="latencia"
-                    strokeWidth={3}
-                    name="Latencia"
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="jitter"
-                    strokeWidth={3}
-                    name="Jitter"
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-sm p-6 border border-slate-200">
-              <h2 className="text-xl font-bold text-slate-800 mb-1">
-                Descarga y subida
-              </h2>
-              <p className="text-sm text-slate-500 mb-4">
-                Throughput efectivo registrado por la sonda.
-              </p>
-
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={datos}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="hora" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="descarga" name="Descarga" />
-                  <Bar dataKey="subida" name="Subida" />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-
-          <TablaUltimasMediciones
-            historico={datos}
-            parametros={parametros}
-            configuracionSonda={configuracionEvaluacion}
-          />
-        </>
-      )}
     </div>
   );
 }
@@ -2164,8 +1852,8 @@ function TablaUltimasMediciones({ historico, parametros, configuracionSonda }) {
               <th className="py-3 px-3">Hora</th>
               <th className="py-3 px-3">Latencia</th>
               <th className="py-3 px-3">Jitter</th>
-              <th className="py-3 px-3">TES</th>
-              <th className="py-3 px-3">TEES</th>
+              <th className="py-3 px-3"><NombreIndicador nombre="TES"/></th>
+              <th className="py-3 px-3"><NombreIndicador nombre="TEES"/></th>
               <th className="py-3 px-3">Descarga</th>
               <th className="py-3 px-3">Subida</th>
               <th className="py-3 px-3">Estado</th>
@@ -2237,6 +1925,9 @@ function TablaUltimasMediciones({ historico, parametros, configuracionSonda }) {
 }
 
 export default function App() {
+  const [tema,setTema]=useState(()=>{try{return localStorage.getItem("nexora-tema")==="dark"?"dark":"light";}catch{return "light";}});
+  const alternarTema=()=>setTema(t=>t==="dark"?"light":"dark");
+  useEffect(()=>{document.documentElement.dataset.nexoraTema=tema;try{localStorage.setItem("nexora-tema",tema);}catch{/* preferencia de esta sesión */}},[tema]);
   const [resumen, setResumen] = useState(null);
   const [historico, setHistorico] = useState([]);
   const [user, setUser] = useState(() => {
@@ -2460,7 +2151,7 @@ export default function App() {
   };
 
   if (!user) {
-    return <Login onLogin={setUser} />;
+    return <Login onLogin={setUser} tema={tema} alternarTema={alternarTema} />;
   }
 
   const resumenSeguro = resumen || {};
@@ -2601,6 +2292,7 @@ export default function App() {
       : []),
     { id: "historial", label: "Historial", icon: <Clock size={19} /> },
     { id: "comparacion", label: "Comparación", icon: <Gauge size={19} /> },
+    { id: "campanas", label: "Comparar campañas", icon: <BarChart3 size={19} /> },
     { id: "reportes", label: "Reportes", icon: <Signal size={19} /> },
     ...(esAdmin
       ? [
@@ -2631,6 +2323,7 @@ export default function App() {
       "Comparación",
       "Compara Ookla contra el servidor local del proveedor e iperf3 contra AWS Ohio.",
     ],
+    campanas: ["Comparar campañas", "Análisis estadístico de perfiles e intervalos independientes."],
     reportes: [
       "Reportes",
       "Generación de reportes técnicos a partir de las mediciones almacenadas.",
@@ -2645,34 +2338,16 @@ export default function App() {
     titulos[seccionActiva] || titulos.dashboard;
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <aside className="hidden lg:flex lg:w-72 bg-slate-950 text-white h-screen fixed left-0 top-0 flex-col z-40">
-        <div className="px-6 py-7 border-b border-white/10">
-          <p className="text-xs uppercase tracking-[0.25em] text-blue-300 font-semibold">
-            {PRODUCTO_SUBTITULO}
-          </p>
-          <h1 className="text-3xl font-bold mt-2">{PRODUCTO_NOMBRE}</h1>
-          <p className="text-sm text-slate-400 mt-2">{PRODUCTO_VERSION}</p>
-        </div>
-
-        <nav className="p-4 space-y-2 flex-1">
-          {menu.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSeccionActiva(item.id)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left font-semibold transition ${
-                seccionActiva === item.id
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-300 hover:bg-white/10 hover:text-white"
-              }`}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
+    <div className="nx-app min-h-screen bg-slate-100">
+      <aside className="nx-sidebar hidden lg:flex lg:w-64 bg-slate-950 text-white h-screen fixed left-0 top-0 flex-col z-40">
+        <div className="px-5 py-6 border-b border-white/10"><NexoraMarca/></div>
+        <nav className="nx-navigation p-3 flex-1 overflow-y-auto" aria-label="Navegación principal">
+          {[
+            ["Monitoreo", ["dashboard","historial","comparacion"]],
+            ["Investigación", ["campanas","reportes"]],
+            ["Gestión", ["perfiles","sondas","configuracion"]],
+          ].map(([grupo,ids])=><div key={grupo} className="mb-5"><p className="nx-nav-label">{grupo}</p>{ids.map(id=>menu.find(item=>item.id===id)).filter(Boolean).map(item=><button key={item.id} type="button" onClick={()=>setSeccionActiva(item.id)} aria-current={seccionActiva===item.id?"page":undefined} className={`nx-nav-item ${seccionActiva===item.id?"nx-nav-active":""}`}>{item.icon}<span>{item.label}</span></button>)}</div>)}
         </nav>
-
         <div className="p-4 border-t border-white/10">
           <div className="bg-white/5 rounded-xl p-4">
             <p className="text-xs text-slate-400">Sesión</p>
@@ -2683,7 +2358,7 @@ export default function App() {
           <button
             type="button"
             onClick={cerrarSesion}
-            className="w-full mt-3 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-xl font-semibold flex items-center justify-center gap-2"
+            className="nx-logout w-full mt-3 px-4 py-2 rounded-lg font-semibold flex items-center justify-center gap-2"
           >
             <LogOut size={18} />
             Salir
@@ -2691,7 +2366,7 @@ export default function App() {
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 lg:ml-72">
+      <div className="flex-1 min-w-0 lg:ml-64">
         <div className="lg:hidden bg-slate-950 text-white p-4 sticky top-0 z-40 shadow-lg">
           <div className="flex items-center justify-between gap-4 mb-3">
             <div>
@@ -2721,16 +2396,18 @@ export default function App() {
           </select>
         </div>
 
-        <header className="bg-white border-b border-slate-200 px-5 md:px-8 py-6">
+        <header className="nx-page-header bg-white border-b border-slate-200 px-5 md:px-8 py-5">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
-              <h2 className="text-3xl font-bold text-slate-900">
+              <p className="nx-breadcrumb">Nexora / {seccionActiva === "dashboard" || seccionActiva === "historial" || seccionActiva === "comparacion" ? "Monitoreo" : (seccionActiva === "reportes" || seccionActiva === "campanas") ? "Investigación" : "Gestión"}</p>
+              <h2 className="text-2xl font-bold text-slate-900">
                 {tituloActual}
               </h2>
               <p className="text-sm text-slate-500 mt-2">{subtituloActual}</p>
             </div>
 
-            <div className="hidden md:flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <BotonTema tema={tema} alternar={alternarTema}/>
               <div className="bg-slate-100 border border-slate-200 rounded-xl px-4 py-3">
                 <p className="text-xs text-slate-500">Usuario</p>
                 <p className="text-sm font-bold text-slate-800">
@@ -2741,13 +2418,13 @@ export default function App() {
           </div>
         </header>
 
-        <main className="p-5 md:p-8">
+        <main className="nx-main p-4 md:p-6">
           {seccionActiva === "dashboard" && (
             <div>
               <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
                 <div>
                   <p className="text-sm text-slate-500">
-                    Actualización automática cada 30 segundos.
+                    Actualización de la vista cada 30 segundos.
                   </p>
                 </div>
 
@@ -2805,8 +2482,9 @@ export default function App() {
                 </div>
               )}
 
-              <section className="bg-white rounded-2xl shadow-sm p-6 mb-8 border border-slate-200">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+              <section className="nx-operational bg-white rounded-2xl shadow-sm p-5 mb-6 border border-slate-200">
+                <h3 className="text-sm font-semibold text-slate-800 mb-4">Estado operativo de la sonda</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                   <div className="flex items-center gap-3">
                     <Radio className="text-blue-700" />
                     <div>
@@ -2922,7 +2600,7 @@ export default function App() {
                         Próxima medición
                       </p>
                       <p className="font-mono text-xl font-bold text-indigo-700">
-                        {cuentaRegresiva.texto}
+                        {estadoSonda.activa ? cuentaRegresiva.texto : "—"}
                       </p>
                     </div>
                   </div>
@@ -2934,15 +2612,7 @@ export default function App() {
                         Plan del perfil
                       </p>
                       <p className="font-bold text-slate-800">
-                        ↓{" "}
-                        {formatearNumero(
-                          configuracionEvaluacion?.planDescargaMbps
-                        )}{" "}
-                        / ↑{" "}
-                        {formatearNumero(
-                          configuracionEvaluacion?.planSubidaMbps
-                        )}{" "}
-                        Mbps
+                        {perfilActivo ? `↓ ${formatearNumero(configuracionEvaluacion?.planDescargaMbps)} / ↑ ${formatearNumero(configuracionEvaluacion?.planSubidaMbps)} Mbps` : "Sin perfil activo"}
                       </p>
                     </div>
                   </div>
@@ -2957,7 +2627,8 @@ export default function App() {
                 </section>
               ) : (
                 <>
-                  <section className="mb-8">
+                  {!estadoSonda.activa && <div className="nx-stale mb-5" role="status"><Clock size={20}/><div><strong>Último registro disponible</strong><p>La sonda está inactiva. Los valores siguientes son históricos y no representan el estado actual de Internet. Consulta Historial para analizarlos.</p></div></div>}
+                  <section className="mb-6">
                     <div className="mb-4">
                       <p className="text-xs uppercase tracking-wider font-semibold text-blue-700">
                         Rendimiento principal
@@ -2974,6 +2645,7 @@ export default function App() {
                         unit="Mbps"
                         icon={<Download size={22} />}
                         estado={estadoDescarga}
+                        anterior={!estadoSonda.activa}
                       />
                       <Card
                         title="Subida"
@@ -2981,20 +2653,23 @@ export default function App() {
                         unit="Mbps"
                         icon={<Upload size={22} />}
                         estado={estadoSubida}
+                        anterior={!estadoSonda.activa}
                       />
                       <Card
-                        title="Latencia"
+                        title="LAT"
                         value={resumenSeguro.latencia_ms}
                         unit="ms"
                         icon={<Activity size={22} />}
                         estado={estadoLatencia}
+                        anterior={!estadoSonda.activa}
                       />
                       <Card
-                        title="Pérdida de paquetes"
+                        title="PP"
                         value={resumenSeguro.perdida_paquetes}
                         unit="%"
                         icon={<Wifi size={22} />}
                         estado={estadoPerdida}
+                        anterior={!estadoSonda.activa}
                       />
                     </div>
                   </section>
@@ -3011,11 +2686,12 @@ export default function App() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                       <Card
-                        title="Jitter"
+                        title="JIT"
                         value={resumenSeguro.jitter_ms}
                         unit="ms"
                         icon={<Gauge size={22} />}
                         estado={estadoJitter}
+                        anterior={!estadoSonda.activa}
                       />
                       <Card
                         title="TES"
@@ -3023,6 +2699,7 @@ export default function App() {
                         unit="ms"
                         icon={<Activity size={22} />}
                         estado={estadoTES}
+                        anterior={!estadoSonda.activa}
                       />
                       <Card
                         title="TEES"
@@ -3030,6 +2707,7 @@ export default function App() {
                         unit="%"
                         icon={<CheckCircle size={22} />}
                         estado={estadoTEES}
+                        anterior={!estadoSonda.activa}
                       />
                     </div>
                   </section>
@@ -3162,8 +2840,9 @@ export default function App() {
           )}
 
           {seccionActiva === "historial" && (
-            <HistorialPanel
-              historico={historico}
+            <HistorialTemporal
+              API_URL={API_URL}
+              sondaSeleccionada={sondaSeleccionada}
               perfiles={perfiles}
               token={token}
               parametros={parametros}
@@ -3176,6 +2855,10 @@ export default function App() {
               token={token}
               sondaSeleccionada={sondaSeleccionada}
             />
+          )}
+
+          {seccionActiva === "campanas" && (
+            <ComparadorCampanas API_URL={API_URL} token={token} perfiles={perfiles} parametros={parametros}/>
           )}
 
           {seccionActiva === "reportes" && (

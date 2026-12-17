@@ -1,0 +1,134 @@
+{
+  "dispositivo": "raspi01",
+  "ubicacion": "laboratorio",
+  "normativa": "RAR ATT-DJ-RAR-TL LP 700/2025",
+  "frecuencia_minutos": 20,
+  "icmp": {
+    "host": "8.8.8.8",
+    "intentos": 5,
+    "timeout": 2
+  },
+  "tcp": {
+    "host": "google.com",
+    "puerto": 80,
+    "intentos": 5,
+    "timeout": 3
+  },
+  "http": {
+    "url": "https://www.google.com",
+    "timeout": 10
+  },
+  "velocidad": {
+    "pausa_entre_metodos_seg": 5,
+    "iperf3": {
+      "host": "192.0.2.10",
+      "puerto": 5201,
+      "flujos_paralelos": 8,
+      "duracion_seg": 10,
+      "timeout_seg": 40,
+      "pausa_entre_sentidos_seg": 3
+    },
+    "ookla": {
+      "timeout_seg": 90,
+      "intentos": 2,
+      "espera_reintento_seg": 5,
+      "timeout_deteccion_proveedor_seg": 10,
+      "proveedores": {
+        "TIGO": {
+          "aliases": [
+            "tigo",
+            "telecel",
+            "telecel s.a.",
+            "telecel sa",
+            "telefonica celular de bolivia",
+            "telefonica celular de bolivia s.a.",
+            "telefónica celular de bolivia",
+            "telefónica celular de bolivia s.a.",
+            "AS27882"
+          ],
+          "server_id": 4750,
+          "server_name": "Telecel SA (TIGO)",
+          "server_location": "La Paz, Bolivia"
+        },
+        "ENTEL": {
+          "aliases": [
+            "entel",
+            "empresa nacional de telecomunicaciones"
+          ],
+          "server_id": 4316,
+          "server_name": "ENTEL S.A.",
+          "server_location": "La Paz, Bolivia"
+        },
+        "VIVA": {
+          "aliases": [
+            "viva",
+            "nuevatel",
+            "nuevatel pcs"
+          ],
+          "server_id": 1053,
+          "server_name": "VIVA (Nuevatel SA)",
+          "server_location": "La Paz, Bolivia"
+        },
+        "AXS": {
+          "aliases": [
+            "axs",
+            "axs bolivia"
+          ],
+          "server_id": 14099,
+          "server_name": "AXS BOLIVIA S.A.",
+          "server_location": "La Paz, Bolivia"
+        },
+        "TOI": {
+          "aliases": [
+            "toi internet",
+            "toi"
+          ],
+          "server_id": 48822,
+          "server_name": "Toi Internet",
+          "server_location": "La Paz, Bolivia"
+        },
+        "VISTA NET": {
+          "aliases": [
+            "vista net",
+            "vistanet"
+          ],
+          "server_id": 55277,
+          "server_name": "Vista Net",
+          "server_location": "La Paz, Bolivia"
+        },
+        "SIRIO": {
+          "aliases": [
+            "sirio",
+            "sirio telecomunicaciones"
+          ],
+          "server_id": 36925,
+          "server_name": "SIRIO Telecomunicaciones SRL",
+          "server_location": "La Paz, Bolivia"
+        },
+        "VUELA": {
+          "aliases": [
+            "vuela",
+            "vuela internet"
+          ],
+          "server_id": 69769,
+          "server_name": "Vuela Internet",
+          "server_location": "La Paz, Bolivia"
+        },
+        "EDGEUNO": {
+          "aliases": [
+            "edgeuno",
+            "edge uno"
+          ],
+          "server_id": 64895,
+          "server_name": "EdgeUno",
+          "server_location": "La Paz, Bolivia"
+        }
+      }
+    }
+  },
+  "almacenamiento": {
+    "archivo_ultimo": "results/ultimo_resultado.json",
+    "archivo_jsonl": "results/historial.jsonl",
+    "archivo_csv": "results/historial_dual.csv"
+  }
+}
